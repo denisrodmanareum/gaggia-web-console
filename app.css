@@ -489,3 +489,8 @@ textarea:focus { border-color: var(--brand-600); box-shadow: 0 0 0 3px rgba(10, 
 }
 @media (max-width: 1366px) { .prio .idcell span { max-width: 140px; } .prio .meter .bar { width: 48px; } }
 .heat > span:not(.h) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 상품 목록(스마트멀티 전 장비) */
+.catalog-t { max-height: 640px; overflow: auto; }
+.catalog-t th { position: sticky; top: 0; z-index: 1; background: var(--card); }
+.catalog-t .thumb { background: #fff; } .catalog-t .thumb img { object-fit: contain; }
+.thumb.none { font-size: 12px; font-weight: 700; color: var(--ink-3, #8a94a6); background: #f4f6fa; }

@@ -148,7 +148,7 @@ const SITES = {
 };
 const MODEL = {
   GAGGIA: { label: 'GAGGIA', name: 'GS MasterBrew W100', kind: '전자동 커피머신 · 레시피 25종' },
-  멀티: { label: '스마트멀티', name: 'VendinGO-10C', kind: '6단 × 10열 · 리프트 이송 · 39칼럼' },
+  멀티: { label: '스마트멀티', name: 'VendinGO-10C', kind: '6단 × 10열 · 리프트 이송' },
 };
 // 실제 W100 배치: 시럽 3번 칸은 비어 있다(앱 Repository.kt 기준).
 const G_ITEMS = [
@@ -158,17 +158,20 @@ const G_ITEMS = [
   ['레몬 시럽', 'syrup-lemon', 1000, 'ml', '시럽 4'], ['자몽 시럽', 'syrup-grapefruit', 1000, 'ml', '시럽 5'], ['청포도 시럽', 'syrup-grape', 1000, 'ml', '시럽 6'],
   ['HOT 컵', 'cup-hot', 300, '개', '컵 1'], ['ICE 컵', 'cup-ice', 300, '개', '컵 2'],
 ];
-// 스마트멀티 실제 칼럼 구성(통합문화관3층 39칼럼 조회 결과, 2026-10-18) — 칼럼번호·상품코드·상품명·가격
+// 스마트멀티 기본 배치(통합문화관3층 39칼럼, 2026-10-18) — 벤딩고 칼럼 자료가 아직 없는 새 장비에만 쓴다. 칼럼번호·상품코드·상품명·가격
 const PLAN = [[1, '10098567', '롯데)ABC초코쿠키50g', 1300], [3, '10098567', '롯데)ABC초코쿠키50g', 1300], [5, '02000406', '크라운)초코하임47g', 1400], [7, '02000406', '크라운)초코하임47g', 1400], [11, '02000016', '농심)프링글스오리지널53g', 2000], [12, '02000016', '농심)프링글스오리지널53g', 2000], [13, '02000015', '농심)프링글스어니언53g', 2000], [14, '02000015', '농심)프링글스어니언53g', 2000], [15, '10097994', '오리온)다이제씬84g', 1200], [17, '02000363', '오리온)초코송이50g', 1200], [21, '10097687', '오리온)다이제미니초코78g_2P', 1300], [23, '10097687', '오리온)다이제미니초코78g_2P', 1300], [25, '02000368', '크라운)쿠크다스화이트77g', 1500], [27, '02000368', '크라운)쿠크다스화이트77g', 1500], [28, '02000802', '농심)신라면소컵65g', 1200], [31, '02000802', '농심)신라면소컵65g', 1200], [32, '02000802', '농심)신라면소컵65g', 1200], [33, '02000801', '농심)새우탕소컵67g', 1200], [34, '02000801', '농심)새우탕소컵67g', 1200], [35, '02000801', '농심)새우탕소컵67g', 1200], [36, '10101293', '이노엔)티로그납작복숭아스파클링제로355ml', 1500], [41, '10102956', '하이트)블랙보리누룽지500ml_페트', 2200], [42, '10102956', '하이트)블랙보리누룽지500ml_페트', 2200], [43, '10100520', '롯데)이프로복숭아제로500ml_페트', 1700], [44, '10100520', '롯데)이프로복숭아제로500ml_페트', 1700], [45, '10101292', '롯데)립톤제로아이스티복숭아500ml_페트', 1700], [46, '10101292', '롯데)립톤제로아이스티복숭아500ml_페트', 1700], [47, '01000166', '동아)포카리스웨트500ml_페트', 2400], [48, '01000166', '동아)포카리스웨트500ml_페트', 2400], [51, '10100664', '파미유)월넛쿠키40g', 1300], [52, '10100664', '파미유)월넛쿠키40g', 1300], [53, '10101095', '파미유)초코쿠키40g', 1300], [54, '10101095', '파미유)초코쿠키40g', 1300], [55, '10098406', '매일)허쉬초코드링크235ml_팩', 1500], [56, '10098406', '매일)허쉬초코드링크235ml_팩', 1500], [57, '10102628', '아름)약과도넛60g', 1300], [58, '10102628', '아름)약과도넛60g', 1300], [59, '10097962', '동아)박카스맛젤리50g', 1500], [60, '10097962', '동아)박카스맛젤리50g', 1500]];
 // 상품 사진: 스마트멀티 앱(new-multi) BundledProductImages와 같은 상품코드 매칭 20종
 const PIMG = new Set(PLAN.map(p => p[1]));
 const pimg = code => (PIMG.has(code) ? `assets/p/${code}.webp` : null);
 const short = n => n.replace(/^[^)]*\)/, '').replace(/\d+(g|ml).*$/, '');
 
-const planSlots = () => PLAN.map(([col, code, prod, price], i) => {
-  const row = Math.ceil(col / 10), next = PLAN[i + 1]?.[0];
+// 실제 칼럼 구성: data/columns.js(벤딩고 칼럼 정보 조회) — 장비별 [칼럼, 상품, 판매가, 최대 적재량]
+const VGO_HM = `${+VGO.at.slice(5, 7)}/${+VGO.at.slice(8, 10)} ${VGO.at.slice(11, 16)}`;
+const colsOf = pvms => VGO.cols[pvms]?.map(([col, p, price, cap]) => [col, ...VGO.prods[p], price, cap]) ?? PLAN;
+const planSlots = list => list.map(([col, code, prod, price, cap], i) => {
+  const row = Math.ceil(col / 10), next = list[i + 1]?.[0];
   const end = next && Math.ceil(next / 10) === row ? next : row * 10 + 1;
-  return { col, code, prod, price, short: short(prod), span: Math.min(2, end - col), cap: /ml/.test(prod) ? 8 : /컵/.test(prod) ? 6 : 10 };
+  return { col, code, prod, price, short: short(prod) || prod, span: Math.min(2, end - col), capSet: cap > 0, cap: cap > 0 ? cap : /ml/.test(prod) ? 8 : /컵/.test(prod) ? 6 : 10 };
 });
 
 // [장비, 모델, 설치장소, 상태(DEMO), PVMS 설치위치 코드, PVMS 등록명]
@@ -262,8 +265,8 @@ function mkMachine([id, model, site, status, pvms, pvmsName], i) {
     if (status === 'warn') stock[1].pct = 9;
     if (i % 3 === 0) stock[(i + 3) % stock.length].pct = 24;
   } else {
-    stock = planSlots().map(s => ({ ...s, name: `${s.col}번 ${s.short}`, qty: Math.round(s.cap * (0.3 + rnd() * 0.7)), exp: Math.round(6 + rnd() * 80) }));
-    if (status === 'warn') { [5, 6, 18].forEach(k => (stock[k].qty = 0)); stock[24].qty = 1; stock[31].exp = 2; }
+    stock = planSlots(colsOf(pvms)).map(s => ({ ...s, name: `${s.col}번 ${s.short}`, qty: Math.round(s.cap * (0.3 + rnd() * 0.7)), exp: Math.round(6 + rnd() * 80) }));
+    if (status === 'warn') { [5, 6, 18].forEach(k => (stock[k].qty = 0)); stock[24].qty = 1; stock[31 % stock.length].exp = 2; }
     if (i % 3 === 0) stock[(i * 7) % stock.length].qty = 1;
     stock[(i * 5 + 3) % stock.length].exp = 1 + (i % 3);
     stock.forEach(s => (s.pct = Math.round((s.qty / s.cap) * 100)));
@@ -272,7 +275,7 @@ function mkMachine([id, model, site, status, pvms, pvmsName], i) {
     id, model, site, status, pvms, pvmsName, stock,
     seen: status === 'off' ? '2시간 전' : `${1 + Math.floor(rnd() * 4)}분 전`,
     cleaned: g ? (i % 4 === 1 ? '어제 22:10' : '오늘 07:40') : null,
-    synced: g ? null : '07:52',   // PVMS 칼럼 정보 마지막 동기화
+    synced: g ? null : (VGO.cols[pvms] ? VGO_HM : '자료 없음'),   // 벤딩고 칼럼 정보 마지막 조회
     layoutCheck: pvms === '003303900002' ? '칼럼 24·26 상품 변경' : null,      // 전산 칼럼 변경 → 칸 배치 확인 필요
     installed: `20${24 + (i % 3 ? 1 : 0)}.${String(1 + ((i * 5) % 12)).padStart(2, '0')}.${String(1 + ((i * 11) % 28)).padStart(2, '0')}`,   // DEMO
     fw: g ? 'EW100 앱 1.9.3' : 'VendinGO 3.2.1',
@@ -298,7 +301,7 @@ const ALARM_OF = {
 };
 const ALARMS = [...MACHINES].filter(m => m.status !== 'ok').sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status])
   .map((m, k) => { const [lv, icon, title, msg] = ALARM_OF[m.status](m), mm = 9 * 60 + 12 - k * 17; return { t: `${String(Math.floor(mm / 60)).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`, id: m.id, lv, icon, title, msg, ack: false }; });
-MACHINES.filter(m => m.layoutCheck).forEach(m => ALARMS.push({ t: '07:52', id: m.id, lv: 'warning', icon: 'grid', title: '칼럼 변경 감지', msg: 'PVMS에서 칼럼 24·26 상품 변경 · 진열도 반영됨, 칸 배치 확인 필요', ack: false }));
+MACHINES.filter(m => m.layoutCheck).forEach(m => ALARMS.push({ t: '07:52', id: m.id, lv: 'warning', icon: 'grid', title: '칼럼 변경 감지', msg: '벤딩고에서 칼럼 24·26 상품 변경 · 진열도 반영됨, 칸 배치 확인 필요', ack: false }));
 MACHINES.filter(m => isG(m) && m.cleaned?.startsWith('어제')).slice(0, 2).forEach(m => ALARMS.push({ t: '어제', id: m.id, lv: 'warning', icon: 'refill', title: '세척 미실시', msg: '일일 자동세척 기록 없음', ack: true }));
 
 const USERS = [
@@ -367,6 +370,17 @@ const RULES = [['재료 잔량 15% 미만', 'GAGGIA', 'critical'], ['재료 잔�
   ['칼럼 품절', '스마트멀티', 'warning'], ['유통기한 D-3 이내', '스마트멀티', 'serious'], ['리프트 이송·투출 오류', '스마트멀티', 'critical'], ['결제 단말 응답 없음', '스마트멀티', 'serious'], ['통신 끊김 30분 이상', '공통', 'serious']]
   .map(([name, target, lv]) => ({ name, target, lv, on: true, ch: lv === 'critical' ? ['웹', '앱 푸시', '카카오 알림톡'] : ['웹', '앱 푸시'], to: lv === 'critical' ? ['담당 매니저', '지점장'] : ['담당 매니저'] }));
 const EXTRA_PRODUCTS = [];   // 등록했지만 아직 칼럼에 배치하지 않은 상품
+// 스마트멀티 전 장비 칼럼에서 상품별로 모은 목록 (배치 장비가 많은 순) + 미배치 등록 상품
+function catalog() {
+  const by = new Map();
+  MACHINES.filter(m => !isG(m)).forEach(m => m.stock.forEach(s => {
+    const p = by.get(s.code) ?? by.set(s.code, { code: s.code, prod: s.prod, lo: s.price, hi: s.price, cols: 0, cap: 0, set: new Set() }).get(s.code);
+    p.lo = Math.min(p.lo, s.price); p.hi = Math.max(p.hi, s.price); p.cols++; p.set.add(m.id); if (s.capSet) p.cap = Math.max(p.cap, s.cap);
+  }));
+  return [...[...by.values()].map(p => ({ ...p, ms: p.set.size })).sort((a, b) => b.ms - a.ms || b.cols - a.cols || a.prod.localeCompare(b.prod)),
+    ...EXTRA_PRODUCTS.map(p => ({ ...p, lo: p.price, hi: p.price, cols: 0, cap: 0, ms: 0 }))];
+}
+const slotsOf = code => MACHINES.filter(m => !isG(m)).flatMap(m => m.stock.filter(s => code === '전체' || s.code === code).map(s => ({ m: m.id, s })));
 
 const AUDIT = [
   ['09:20', 'admin', 'W100-002', '원격 장애 초기화 요청 → 차단(공식 연동 전)', 'shield'],
@@ -467,7 +481,7 @@ function cans(m, canFill) {
 }
 
 function syncBar(m, admin) {
-  return `<div class="sync"><div><i>${ic('refill', 14)}</i><span>칼럼 상품·가격<b>PVMS 동기화 · 오늘 ${m.synced}</b></span></div>
+  return `<div class="sync"><div><i>${ic('refill', 14)}</i><span>칼럼 상품·가격·적재량<b>벤딩고 조회 · ${m.synced}</b></span></div>
     <div><i>${ic('grid', 14)}</i><span>칸 수·싱글/듀얼<b>웹관제 배치 설정</b></span></div>
     ${m.layoutCheck ? `<div class="chk"><i>${ic('alert', 14)}</i><span>칼럼 변경 감지<b>${m.layoutCheck} · 배치 확인</b></span></div>` : ''}
     ${admin ? `<button class="btn sm" data-sync="${m.id}">${ic('refill', 14)} 지금 동기화</button>` : ''}</div>`;
@@ -482,7 +496,7 @@ function planogram(m, { canFill = false, mini = false } = {}) {
       const hit = by[p];
       if (!hit) { let q = p; while (q <= r * 10 && !by[q]) q++; cells += `<div class="slot empty" style="grid-column:span ${q - p}">${q - p > 1 ? '미사용' : ''}</div>`; p = q; continue; }
       const [s, i] = hit, img = pimg(s.code), cls = s.qty === 0 ? 'out' : s.pct < 30 ? 'low' : '';
-      const tip = `${s.col}번 칼럼 · ${s.prod}\n재고 ${s.qty}/${s.cap} · ${won(s.price)}\n유통기한 D-${s.exp}${canFill ? '\n누르면 가득 채움 기록' : ''}`;
+      const tip = `${s.col}번 칼럼 · ${s.prod}\n재고 ${s.qty}/${s.cap}${s.capSet ? '' : ' (적재량 미설정 · 기본값)'} · ${won(s.price)}\n유통기한 D-${s.exp}${canFill ? '\n누르면 가득 채움 기록' : ''}`;
       cells += `<${canFill ? 'button' : 'div'} class="slot ${cls}" style="grid-column:span ${s.span}" data-tip="${esc(tip)}" ${canFill ? `data-fill="${m.id}|${i}"` : ''}>
         <span class="cn">${s.col}</span>${s.exp <= 3 ? `<span class="ex">D-${s.exp}</span>` : ''}
         ${img ? `<img src="${img}" alt="">` : `<div class="ph">${esc(s.short.slice(0, 8))}</div>`}
@@ -498,7 +512,7 @@ function planogram(m, { canFill = false, mini = false } = {}) {
 }
 
 /* ───────── 상태 ───────── */
-const DEFAULTS = () => ({ model: '전체', branch: '전체', status: '전체', q: '', bq: '', sq: '', open: null, modal: null, period: '7일', alarmLv: '전체', menuTab: 'GAGGIA', region: '전체',
+const DEFAULTS = () => ({ model: '전체', branch: '전체', status: '전체', q: '', bq: '', sq: '', pq: '', open: null, modal: null, period: '7일', alarmLv: '전체', menuTab: 'GAGGIA', region: '전체',
   stockSel: MACHINES.find(m => m.pvms === '003303900002').id, from: isoDay(SD[Math.max(0, LAST - 13)]), to: isoDay(SD[LAST]) });
 const publicUser = u => { const { pw, ...safe } = u; return safe; };
 // 저장된 세션은 아이디만 믿고 권한·담당 장소는 계정 목록에서 다시 읽는다(서버 구축 시 서버 세션으로 대체)
@@ -754,18 +768,17 @@ const ADMIN = {
   },
 
   menus() {
-    const prods = [...new Map(PLAN.map(([col, code, prod, price]) => [code, { code, prod, price }])).values()]   // 칼럼 순서 유지
-      .map(p => ({ ...p, cols: PLAN.filter(x => x[1] === p.code).map(x => x[0]) }));
+    const prods = catalog(), q = ui.pq.trim(), shown = prods.filter(p => !q || p.prod.includes(q) || p.code.includes(q)), nCols = sum(prods, p => p.cols);
     const body = ui.menuTab === 'GAGGIA'
       ? `<div class="catalog">${RECIPES.map(r => { const ice = r.includes('ICE'), img = RIMG[r]; return `<div class="prod"><div class="ph ${img ? 'cover' : ''}" style="${img ? `background-image:url(assets/img/${img}.webp)` : ''}">${img ? '' : `<span class="tile-ic ${ice ? 'blue' : 'orange'}" style="width:52px;height:52px;border-radius:16px">${ic('cup', 26)}</span>`}</div>
           <div class="b"><b>${r.replace('(ICE)', '')}</b><span style="display:flex;gap:6px;align-items:center"><span class="pill plain ${ice ? 'brand' : 'orange'}">${ice ? 'ICE' : 'HOT'}</span>레시피 v7</span></div></div>`; }).join('')}</div>`
-      : `<div class="catalog">${prods.map(p => `<div class="prod"><div class="ph">${pimg(p.code) ? `<img src="${pimg(p.code)}" alt="">` : `<span class="none">${esc(short(p.prod))}<br>사진 확인 필요</span>`}</div>
-          <div class="b"><b>${esc(short(p.prod))}</b><span>${esc(p.prod.match(/^([^)]*)\)/)?.[1] ?? '')} · 코드 ${p.code}</span><span>칼럼 ${p.cols.join(', ')}</span><span class="price num">${won(p.price)}</span></div></div>`).join('')}
-          ${EXTRA_PRODUCTS.map(p => `<div class="prod"><div class="ph"><span class="none">${esc(short(p.prod))}<br>사진 등록 전</span></div><div class="b"><b>${esc(short(p.prod))}</b><span>${esc(p.prod.match(/^([^)]*)\)/)?.[1] ?? '')} · 코드 ${p.code}</span><span><span class="pill plain off">칼럼 미배치</span></span><span class="price num">${won(p.price)}</span></div></div>`).join('')}</div>`;
-    return `<div class="head"><div><h1>메뉴·상품·가격</h1><p>${ui.menuTab === 'GAGGIA' ? 'GAGGIA W100 레시피 25종 · 레시피는 공식 연동 후 장비로 배포' : '스마트멀티 칼럼 상품 · 같은 상품을 여러 칼럼에 배치(커플링)'}</p></div>
+      : `<label class="field" style="max-width:320px;margin-bottom:12px">${ic('search', 16)}<input data-q="pq" value="${esc(ui.pq)}" placeholder="상품명 · 상품코드" style="width:100%"></label><div class="tbl-wrap catalog-t"><table><tr><th>상품</th><th>제조사</th><th>상품코드</th><th class="r">판매가</th><th class="r">배치 장비</th><th class="r">칼럼</th><th class="r">최대 적재량</th></tr>
+          ${shown.map(p => `<tr><td><div class="idcell">${pimg(p.code) ? `<span class="thumb"><img src="${pimg(p.code)}" alt=""></span>` : `<span class="thumb none">${esc(short(p.prod).slice(0, 2))}</span>`}<div><b>${esc(short(p.prod))}</b></div></div></td><td class="muted">${esc(p.prod.match(/^([^)]*)\)/)?.[1] ?? '')}</td><td class="num">${p.code}</td>
+            <td class="r num">${p.lo === p.hi ? won(p.lo) : `${won(p.lo)} ~ ${won(p.hi)}`}</td><td class="r num">${p.ms ? `${p.ms}대` : '<span class="pill plain off">칼럼 미배치</span>'}</td><td class="r num">${p.cols || '-'}</td><td class="r num">${p.cap || '-'}</td></tr>`).join('') || `<tr><td colspan="7">${emptyBox('검색 결과가 없습니다', '상품명 일부나 8자리 상품코드로 찾아 보세요')}</td></tr>`}</table></div>`;
+    return `<div class="head"><div><h1>메뉴·상품·가격</h1><p>${ui.menuTab === 'GAGGIA' ? 'GAGGIA W100 레시피 25종 · 레시피는 공식 연동 후 장비로 배포' : `스마트멀티 칼럼 상품 · 벤딩고 칼럼 정보 실데이터 (조회 ${VGO_HM}) · 배치 장비가 많은 순`}</p></div>
       <div class="tools">${seg('menuTab', [['GAGGIA', 'GAGGIA 레시피'], ['멀티', '스마트멀티 상품']])}${ui.menuTab === 'GAGGIA' ? `<button class="btn" data-modal="recipe">${ic('down', 16)} 레시피 가져오기</button><button class="btn primary" data-cmd="전체|레시피 배포">${ic('send', 16)} 장비에 배포</button>` : `<button class="btn" data-modal="price">${ic('won', 16)} 일괄 가격 변경</button><button class="btn primary" data-modal="product">${ic('plus', 16)} 상품 등록</button>`}</div></div>
     ${ui.recipeDraft && ui.menuTab === 'GAGGIA' ? `<div class="banner">${ic('log', 16)}<span><b>레시피 v8 초안</b> · ${esc(ui.recipeDraft.file)}에서 ${ui.recipeDraft.n}종 가져옴 (새 메뉴 ${ui.recipeDraft.add}종) · 검토 후 「장비에 배포」로 반영됩니다</span></div>` : ''}
-    ${card(ui.menuTab === 'GAGGIA' ? '레시피' : `상품 <span class="muted" style="font-size:13px">${prods.length + EXTRA_PRODUCTS.length}종 · 39칼럼</span>`, body)}`;
+    ${card(ui.menuTab === 'GAGGIA' ? '레시피' : `상품 <span class="muted" style="font-size:13px">${num(prods.length)}종 · 칼럼 ${num(nCols)}개 · 스마트멀티 ${MACHINES.filter(m => !isG(m)).length}대</span>`, body)}`;
   },
 
   users() {
@@ -925,13 +938,12 @@ const MODAL = {
       <p class="note">${ic('shield', 14)} 가져온 레시피는 바로 장비로 가지 않고 v8 초안으로 저장됩니다. 검토 후 「장비에 배포」로 반영하세요.</p>`, foot('초안으로 저장', !f.rows));
   },
   price() {
-    const f = ui.modal, prods = [...new Map(PLAN.map(p => [p[1], p[2]]))], hit = PLAN.filter(p => f.code === '전체' || p[1] === f.code), next = priceNext(f);
-    const kinds = [...new Map(hit.map(p => [p[1], p])).values()];
+    const f = ui.modal, prods = catalog().filter(p => p.cols), hit = slotsOf(f.code), next = priceNext(f), kinds = prods.filter(p => f.code === '전체' || p.code === f.code);
     return shell('일괄 가격 변경', '스마트멀티 칼럼 가격 · 변경 요청은 PVMS·장비 배포 대기로 올라갑니다',
-      `<div class="mgrid">${fld('상품', sel('code', [['전체', `전체 상품 (${prods.length}종)`], ...prods.map(([c, n]) => [c, `${short(n)} · ${c}`])], true))}${fld('방식', sel('mode', [['plus', '올리기'], ['minus', '내리기'], ['set', '이 가격으로']], true))}
-        ${fld('금액(원)', inp('val', 'type="number" min="0" max="10000" step="100" data-re'), '100원 단위 · 입력 후 다른 곳을 누르면 미리보기가 바뀝니다')}</div>
-      <div class="tbl-wrap"><table><tr><th>상품</th><th class="r">칼럼</th><th class="r">현재</th><th class="r">변경 후</th></tr>${kinds.slice(0, 6).map(p => `<tr><td>${esc(short(p[2]))}</td><td class="r muted">${hit.filter(x => x[1] === p[1]).length}칸</td><td class="r">${won(p[3])}</td><td class="r"><b>${won(next(p[3]))}</b></td></tr>`).join('')}</table></div>
-      <p class="muted">${kinds.length}종 · ${hit.length}칼럼 · 스마트멀티 ${MACHINES.filter(m => !isG(m)).length}대${kinds.length > 6 ? ` · 미리보기 6종` : ''}</p>`, foot('변경 요청'));
+      `<div class="mgrid">${fld('상품', sel('code', [['전체', `전체 상품 (${prods.length}종)`], ...prods.map(p => [p.code, `${short(p.prod) || p.prod} · ${p.code}`])], true))}${fld('방식', sel('mode', [['plus', '올리기'], ['minus', '내리기'], ['set', '이 가격으로']], true))}
+        ${fld('금액(원)', inp('val', 'type="number" min="0" max="50000" step="100" data-re'), '100원 단위 · 입력 후 다른 곳을 누르면 미리보기가 바뀝니다')}</div>
+      <div class="tbl-wrap"><table><tr><th>상품</th><th class="r">칼럼</th><th class="r">현재</th><th class="r">변경 후</th></tr>${kinds.slice(0, 6).map(p => `<tr><td>${esc(short(p.prod) || p.prod)}</td><td class="r muted">${p.cols}칸</td><td class="r">${p.lo === p.hi ? won(p.lo) : `${won(p.lo)}~${won(p.hi)}`}</td><td class="r"><b>${p.lo === p.hi ? won(next(p.lo)) : `${won(next(p.lo))}~${won(next(p.hi))}`}</b></td></tr>`).join('')}</table></div>
+      <p class="muted">${kinds.length}종 · ${num(hit.length)}칼럼 · 스마트멀티 ${new Set(hit.map(x => x.m)).size}대${kinds.length > 6 ? ` · 미리보기 6종` : ''}</p>`, foot('변경 요청'));
   },
   product() {
     return shell('상품 등록', '등록한 상품은 「칼럼 미배치」로 추가되고, 진열도에서 칼럼에 배치합니다',
@@ -1001,20 +1013,20 @@ const SAVE = {
     log(ui.user.id, '전체', `레시피 v8 초안 등록: ${f.file} (${f.rows.length}종)`, 'log'); toast('레시피 v8 초안으로 저장했습니다');
   },
   price(f) {
-    const v = Math.round(+f.val || 0), next = priceNext(f), hit = PLAN.filter(p => f.code === '전체' || p[1] === f.code);
+    const v = Math.round(+f.val || 0), next = priceNext(f), hit = slotsOf(f.code);
     if (!v || v % 100) return '금액은 100원 단위로 입력하세요';
-    if (hit.some(p => next(p[3]) < 100 || next(p[3]) > 10000)) return '바뀐 가격이 100원~10,000원 범위를 벗어나는 상품이 있습니다';
-    const codes = new Set(hit.map(p => p[1]));
-    hit.forEach(p => (p[3] = next(p[3])));
-    MACHINES.filter(m => !isG(m)).forEach(m => m.stock.forEach(s => { if (codes.has(s.code)) s.price = PLAN.find(p => p[0] === s.col)[3]; }));
-    log(ui.user.id, '전체', `가격 변경 요청: ${f.code === '전체' ? '전체 상품' : short(hit[0][2])} ${hit.length}칼럼 → 배포 대기`, 'won'); toast(`${codes.size}종 ${hit.length}칼럼 가격 변경 요청 · 배포 대기`);
+    if (!hit.length) return '칼럼에 배치된 상품이 없습니다';
+    if (hit.some(x => next(x.s.price) < 100 || next(x.s.price) > 50000)) return '바뀐 가격이 100원~50,000원 범위를 벗어나는 칼럼이 있습니다';
+    const codes = new Set(hit.map(x => x.s.code));
+    hit.forEach(x => (x.s.price = next(x.s.price)));
+    log(ui.user.id, '전체', `가격 변경 요청: ${f.code === '전체' ? '전체 상품' : short(hit[0].s.prod)} ${hit.length}칼럼 → 배포 대기`, 'won'); toast(`${codes.size}종 ${num(hit.length)}칼럼 가격 변경 요청 · 배포 대기`);
   },
   product(f) {
     const price = Math.round(+f.price || 0), prod = f.prod.trim();
     if (!/^\d{8}$/.test(f.code)) return '상품코드는 8자리 숫자입니다';
-    if (PLAN.some(p => p[1] === f.code) || EXTRA_PRODUCTS.some(p => p.code === f.code)) return '이미 등록된 상품코드입니다';
+    if (catalog().some(p => p.code === f.code)) return '이미 등록된 상품코드입니다';
     if (!prod) return '상품명을 입력하세요';
-    if (price < 100 || price > 10000 || price % 100) return '판매가는 100원 단위, 100원~10,000원입니다';
+    if (price < 100 || price > 50000 || price % 100) return '판매가는 100원 단위, 100원~50,000원입니다';
     EXTRA_PRODUCTS.push({ code: f.code, prod, price }); log(ui.user.id, '—', `상품 등록: ${prod} (${f.code})`, 'plus'); toast(`${short(prod)} 상품을 등록했습니다`);
   },
 };
@@ -1144,7 +1156,7 @@ document.addEventListener('click', e => {
     else { TASKS.push({ no: Math.max(0, ...TASKS.map(t => t.no)) + 1, id: d.assign, type: '장애', detail: a ? `${a.title} · ${a.msg}` : '현장 확인', state: '대기', who }); log(ui.user.id, d.assign, '작업 지시 생성: 장애', 'send'); toast(`${d.assign} 작업 지시를 ${who}님에게 보냈습니다`); }
   }
   else if ('backup' in d) { ui.backupAt = now(); log(ui.user.id, '—', '수동 백업 실행', 'refill'); toast('백업을 시작했습니다 (데모)'); }
-  else if ('sync' in d) { const m = M(d.sync); m.synced = now(); m.layoutCheck = null; ALARMS.filter(a => a.id === m.id && a.title === '칼럼 변경 감지').forEach(a => (a.ack = true)); log(ui.user.id, m.id, 'PVMS 칼럼 정보 동기화 · 배치 확인 완료', 'refill'); toast(`${m.id} 칼럼 상품·가격을 PVMS에서 다시 불러왔습니다`); }
+  else if ('sync' in d) { const m = M(d.sync); m.synced = now(); m.layoutCheck = null; ALARMS.filter(a => a.id === m.id && a.title === '칼럼 변경 감지').forEach(a => (a.ack = true)); log(ui.user.id, m.id, '벤딩고 칼럼 정보 동기화 · 배치 확인 완료', 'refill'); toast(`${m.id} 칼럼 상품·가격을 벤딩고에서 다시 불러왔습니다`); }
   else if ('cmd' in d) { const [id, c] = d.cmd.split('|'); log(ui.user.id, id, `원격 ${c} 요청 → 차단(공식 연동 전)`, 'shield'); toast(`${c}: 공식 연동 전이라 감사 로그에만 기록했습니다`); }
   else if ('fill' in d) {
     const [id, i] = d.fill.split('|'), m = M(id), s = m.stock[i]; if (isG(m)) s.pct = 100; else { s.qty = s.cap; s.pct = 100; }
