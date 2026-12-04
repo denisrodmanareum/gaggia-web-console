@@ -488,3 +488,4 @@ textarea:focus { border-color: var(--brand-600); box-shadow: 0 0 0 3px rgba(10, 
   .idcell { gap: 10px; } .idcell b { white-space: nowrap; }
 }
 @media (max-width: 1366px) { .prio .idcell span { max-width: 140px; } .prio .meter .bar { width: 48px; } }
+.heat > span:not(.h) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -50,7 +50,7 @@ const num = n => Math.round(n).toLocaleString('ko-KR');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const now = () => new Date().toTimeString().slice(0, 5);
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
-const today = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
+const today = new Date(PVMS.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });   // 매출 기준일 = PVMS 조회일
 
 /* ───────── DEMO 데이터 ───────── */
 // 전국 지점: PVMS 사용 지점 목록(rct/getUseRctList, 2026-12-05 조회)에서 본사·테스트·통합 계정을 뺀 19곳
@@ -268,13 +268,8 @@ function mkMachine([id, model, site, status, pvms, pvmsName], i) {
     stock[(i * 5 + 3) % stock.length].exp = 1 + (i % 3);
     stock.forEach(s => (s.pct = Math.round((s.qty / s.cap) * 100)));
   }
-  const sold = status === 'off' ? 0 : Math.round((g ? 48 : 30) + rnd() * 70);
-  const w = [...Array(16)].map((_, k) => { const h = k + 7; return (h === 8 || h === 12 || h === 13 ? 3 : h === 15 ? 2 : h > 19 ? 0.3 : 1) * (0.5 + rnd()); });
-  const hourly = w.map(v => Math.round((v / w.reduce((x, y) => x + y)) * sold));
-  hourly[6] += sold - sum(hourly, v => v);   // 반올림 오차는 점심(13시)에 몰아 합계 = 오늘 판매
   return {
-    id, model, site, status, pvms, pvmsName, stock, sold, hourly,
-    sales: sold * (g ? 1900 : 1550),
+    id, model, site, status, pvms, pvmsName, stock,
     seen: status === 'off' ? '2시간 전' : `${1 + Math.floor(rnd() * 4)}분 전`,
     cleaned: g ? (i % 4 === 1 ? '어제 22:10' : '오늘 07:40') : null,
     synced: g ? null : '07:52',   // PVMS 칼럼 정보 마지막 동기화
@@ -326,36 +321,24 @@ const USERS = [
 ];
 const managerOf = s => USERS.find(u => u.sites?.includes(s));
 
-const DAYS = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return `${d.getMonth() + 1}/${d.getDate()}`; });
-const SALES7 = [
-  { name: 'GAGGIA', color: 'var(--series-1)', values: DAYS.map((_, i) => 560000 + rnd() * 240000 - (i === 1 ? 240000 : 0)) },
-  { name: '스마트멀티', color: 'var(--series-2)', values: DAYS.map(() => 260000 + rnd() * 140000) },
-];
-// 선택한 지점·모델 범위에 맞춰 7일 추이를 줄인다: 마지막 날 = 그 범위의 오늘 매출
-const sales7 = ms => SALES7.map((s, k) => { const today = sum(ms.filter(m => isG(m) === (k === 0)), m => m.sales); return { ...s, values: s.values.map((v, i) => i === 6 ? today : Math.round((v * today) / s.values[6])) }; }).filter(s => s.values[6]);
-const HOURS = [...Array(16)].map((_, i) => i + 7);
-const HEAT = DAYS.map(() => HOURS.map(h => Math.round((h === 8 || h === 12 || h === 13 ? 30 : h === 15 ? 22 : h > 19 ? 4 : 10) * (0.6 + rnd() * 0.8))));
-const PRICE = { GAGGIA: 1900, 멀티: 1550 };
-const soldOf = (ms, g) => sum(ms.filter(m => isG(m) === g), m => m.sold);
-// 기간 매출(DEMO): 최근 7일은 sales7과 같고, 그 이전은 요일 패턴으로 만든다
-const hsh = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+// ── 매출: PVMS 기간별판매현황 실데이터(data/pvms.js). PVMS에는 시간대별 판매가 없어 날짜 단위로만 본다
+const SNAP_HM = PVMS.at.slice(11, 16);
+const SD = PVMS.days.map(s => new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6))), LAST = SD.length - 1;
+const dayLabel = d => `${d.getMonth() + 1}/${d.getDate()}`;
 const isoDay = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-function history(ms, from, to) {
-  const s7 = sales7(ms), t0 = new Date(isoDay(new Date())), days = [];
-  for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) days.push(new Date(d));
-  return { labels: days.map(d => `${d.getMonth() + 1}/${d.getDate()}`), series: s7.map((s, k) => ({ ...s, values: days.map(d => { const back = Math.round((t0 - d) / 864e5);
-    return back >= 0 && back < 7 ? s.values[6 - back] : Math.round(s.values[6] * (d.getDay() % 6 === 0 ? 0.55 : 1) * (0.8 + hsh(d.getDate() + d.getMonth() * 31, k) * 0.4)); }) })) };
+const dayIdx = iso => Math.max(0, Math.min(LAST, Math.round((new Date(iso + 'T00:00') - SD[0]) / 864e5)));
+const SERIES = [{ name: 'GAGGIA', color: 'var(--series-1)', g: true }, { name: '스마트멀티', color: 'var(--series-2)', g: false }];
+// 장비마다 날짜별 [판매 건수, 매출]. 오늘(마지막 날)은 조회 시각까지
+function attachSales(m) {
+  m.rows = PVMS.sales[m.pvms] || []; m.daily = SD.map(() => [0, 0]);
+  m.rows.forEach(r => { for (let k = 1; k < r.length; k += 3) { m.daily[r[k]][0] += r[k + 1]; m.daily[r[k]][1] += r[k + 2]; } });
+  [m.sold, m.sales] = m.daily[LAST];
 }
-const MENU_TOP = [
-  ['바닐라 아메리카노(ICE)', 'g', 412, 'assets/img/m-vanilla_americano_ice.webp'],
-  ['카라멜 아메리카노(ICE)', 'g', 301, 'assets/img/m-caramel_americano_ice.webp'],
-  ['포카리스웨트 500ml', 'm', 214, 'assets/p/01000166.webp'],
-  ['복숭아 아메리카노(아샷추)', 'g', 188, 'assets/img/m-peach_shot.webp'],
-  ['프링글스 오리지널', 'm', 164, 'assets/p/02000016.webp'],
-  ['바닐라 아메리카노', 'g', 133, 'assets/img/m-vanilla_americano_hot.webp'],
-  ['신라면 소컵', 'm', 121, 'assets/p/02000802.webp'],
-  ['레자몽에이드(ICE)', 'g', 97, 'assets/img/m-lemon_grapefruit.webp'],
-];
+MACHINES.forEach(attachSales);
+const periodSum = (m, a, b, i = 1) => sum(m.daily.slice(a, b + 1), d => d[i]);
+const series = (ms, a, b) => SERIES.map(s => ({ ...s, values: SD.slice(a, b + 1).map((_, k) => sum(ms.filter(m => isG(m) === s.g), m => m.daily[a + k][1])) })).filter(s => s.values.some(Boolean));
+const DAYS = SD.slice(-7).map(dayLabel);
+const sales7 = ms => series(ms, LAST - 6, LAST);
 const RECIPES = ['에스프레소', '아메리카노', '카라멜 아메리카노', '바닐라 아메리카노', '카페라떼', '카라멜 카페라떼', '바닐라 카페라떼', '카푸치노', '카페모카', '초코라떼', '복숭아티',
   '아메리카노(ICE)', '카라멜 아메리카노(ICE)', '바닐라 아메리카노(ICE)', '카페라떼(ICE)', '카라멜 카페라떼(ICE)', '바닐라 카페라떼(ICE)', '카페모카(ICE)', '복숭아 아메리카노(ICE)',
   '초코라떼(ICE)', '복숭아 아이스티(ICE)', '레몬에이드(ICE)', '청포도에이드(ICE)', '자몽에이드(ICE)', '레자몽에이드(ICE)'];
@@ -419,12 +402,12 @@ function spark(vals, color = '#257de0') {
 
 const man = v => (v >= 1e4 ? `${+(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)}만` : num(v));
 const emptyBox = (msg, sub = '') => `<div class="empty-sm">${ic('chart', 22)}<b>${msg}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
-function stackChart(labels, series, H = 240) {
+function stackChart(labels, series, H = 240, thin = true) {
   const W = 680, L = 48, B = 26, T = 22, n = labels.length;
   const tot = labels.map((_, i) => sum(series, s => s.values[i])), peak = Math.max(0, ...tot);
   if (!series.length || !peak) return emptyBox('표시할 매출이 없습니다', '선택한 지점·모델에 해당 기간 판매 기록이 없습니다');
   const raw = peak / 5, p10 = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(x => x * p10).find(st => st >= raw), max = Math.ceil(peak / step) * step;
-  const every = Math.ceil(n / 8);
+  const every = thin ? Math.ceil(n / 8) : 1;
   const y = v => H - B - (v / max) * (H - B - T);
   const bw = (W - L) / n, w = Math.min(40, bw * 0.46);
   let g = '';
@@ -446,28 +429,28 @@ function stackChart(labels, series, H = 240) {
   return legend(series) + `<svg class="chart" viewBox="0 0 ${W} ${H}" style="margin-top:8px">${g}</svg>` + table;
 }
 
-function hourBars(m) {
-  const W = 560, H = 132, B = 20, T = 16, max = Math.max(...m.hourly, 1), bw = W / m.hourly.length, w = bw * 0.56, peak = m.hourly.indexOf(Math.max(...m.hourly));
-  const y = v => H - B - (v / max) * (H - B - T);
-  if (!m.sold) return `<p class="muted">오늘 판매 기록이 없습니다 (${m.status === 'off' ? '통신 끊김' : '대기'})</p>`;
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}"><line class="gl" x1="0" x2="${W}" y1="${H - B}" y2="${H - B}"/>${m.hourly.map((v, i) => { const x = i * bw + (bw - w) / 2, h = H - B - y(v), r = Math.min(4, h);
-    return `${v ? `<path fill="var(--series-${isG(m) ? 1 : 2})" d="M${x},${H - B}V${y(v) + r}Q${x},${y(v)} ${x + r},${y(v)}H${x + w - r}Q${x + w},${y(v)} ${x + w},${y(v) + r}V${H - B}Z"/>` : ''}
-      ${i === peak ? `<text class="lb" x="${x + w / 2}" y="${y(v) - 5}" text-anchor="middle">${v}</text>` : ''}${i % 3 === 0 ? `<text class="ax" x="${x + w / 2}" y="${H - 5}" text-anchor="middle">${HOURS[i]}시</text>` : ''}
-      <rect fill="transparent" x="${i * bw}" y="${T}" width="${bw}" height="${H - B - T}" data-tip="${HOURS[i]}시 · ${v}건"/>`; }).join('')}</svg>`;
-}
-
 const STEPS = ['#eef4fc', '#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'];
-function heatmap(ms) {   // 시간대 패턴(DEMO)을 오늘 판매 건수에 맞춘다
-  const f = sum(ms, m => m.sold) / sum(HEAT[6], v => v), H = HEAT.map(r => r.map(v => Math.round(v * f))), max = Math.max(0, ...H.flat());
+function heatmap(ms, a, b) {   // 지점(한 지점만 보면 장비) × 날짜 매출 — PVMS 실데이터
+  const one = new Set(ms.map(m => site(m).branch)).size === 1;
+  const rows = one ? ms.map(m => [m.id, [m]]) : BRANCHES.map(([br]) => [br.replace('지점', ''), ms.filter(m => site(m).branch === br)]).filter(r => r[1].length);
+  const cols = SD.slice(a, b + 1), V = rows.map(([, list]) => cols.map((_, k) => sum(list, m => m.daily[a + k][1]))), max = Math.max(0, ...V.flat());
   if (!max) return emptyBox('판매 기록이 없습니다');
-  return `<div class="heat"><span></span>${HOURS.map(h => `<span class="h">${h}</span>`).join('')}
-    ${DAYS.map((d, di) => `<span>${d}</span>${H[di].map((v, hi) => `<div style="background:${STEPS[Math.min(7, Math.floor((v / max) * 8))]}" data-tip="${d} ${HOURS[hi]}시\n판매 ${v}건"></div>`).join('')}`).join('')}</div>
-    <div class="scale">적음 ${STEPS.map(c => `<i style="background:${c}"></i>`).join('')} 많음 <span style="margin-left:auto">시간대 × 날짜 · 판매 건수</span></div>`;
+  const every = Math.ceil(cols.length / 10);
+  return `<div class="heat" style="grid-template-columns:72px repeat(${cols.length},minmax(0,1fr))"><span></span>${cols.map((d, k) => `<span class="h">${(cols.length - 1 - k) % every ? '' : d.getDate()}</span>`).join('')}
+    ${rows.map(([n], ri) => `<span>${esc(n)}</span>${V[ri].map((v, k) => `<div style="background:${v > 0 ? STEPS[Math.min(7, Math.floor((v / max) * 8))] : '#f4f6f9'}" data-tip="${esc(n)} · ${dayLabel(cols[k])}\n매출 ${won(v)}"></div>`).join('')}`).join('')}</div>
+    <div class="scale">적음 ${STEPS.map(c => `<i style="background:${c}"></i>`).join('')} 많음 <span style="margin-left:auto">${one ? '장비' : '지점'} × 날짜 · 매출</span></div>`;
 }
 
 // 인기 메뉴: 전국 순위를 선택 범위·기간의 판매량 비율로 맞춘다
-const menuTop = (ms, days = 7) => { const r = g => soldOf(ms, g) / (soldOf(MACHINES, g) || 1) * days / 7;
-  return MENU_TOP.map(([n, t, v, img]) => [n, t, Math.round(v * r(t === 'g')), img]).filter(x => x[2] > 0).sort((a, b) => b[2] - a[2]); };
+// PVMS 메뉴명 → 레시피 이름(메뉴 사진 연결)
+const RALIAS = { '아샷추복숭아(ICE)': '복숭아 아메리카노(ICE)', 복숭아차: '복숭아티' };
+const recipeOf = n => { const k = n.replace(/^[^)]*\)/, '').replace(/\s|카페/g, ''); return RECIPES.find(r => r.replace(/\s|카페/g, '') === k) ?? RALIAS[k]; };
+const menuTop = (ms, a = LAST - 6, b = LAST) => {
+  const acc = new Map();
+  ms.forEach(m => m.rows.forEach(r => { let q = 0; for (let k = 1; k < r.length; k += 3) if (r[k] >= a && r[k] <= b) q += r[k + 1]; if (q) acc.set(r[0], [(acc.get(r[0])?.[0] || 0) + q, isG(m)]); }));
+  return [...acc].filter(([, [q]]) => q > 0).sort((x, y) => y[1][0] - x[1][0]).map(([pi, [q, g]]) => { const [n, code] = PVMS.prods[pi], rn = g && recipeOf(n);
+    return [g ? rn || n.replace(/^[^)]*\)/, '') : short(n) || n, g ? 'g' : 'm', q, g ? (rn && RIMG[rn] ? `assets/img/${RIMG[rn]}.webp` : null) : pimg(code)]; });
+};
 const rank = rows => {
   if (!rows.length) return emptyBox('판매된 메뉴가 없습니다');
   const max = rows[0][2];
@@ -516,7 +499,7 @@ function planogram(m, { canFill = false, mini = false } = {}) {
 
 /* ───────── 상태 ───────── */
 const DEFAULTS = () => ({ model: '전체', branch: '전체', status: '전체', q: '', bq: '', sq: '', open: null, modal: null, period: '7일', alarmLv: '전체', menuTab: 'GAGGIA', region: '전체',
-  stockSel: MACHINES.find(m => m.pvms === '003303900002').id, from: isoDay(new Date(Date.now() - 13 * 864e5)), to: isoDay(new Date()) });
+  stockSel: MACHINES.find(m => m.pvms === '003303900002').id, from: isoDay(SD[Math.max(0, LAST - 13)]), to: isoDay(SD[LAST]) });
 const publicUser = u => { const { pw, ...safe } = u; return safe; };
 // 저장된 세션은 아이디만 믿고 권한·담당 장소는 계정 목록에서 다시 읽는다(서버 구축 시 서버 세션으로 대체)
 const restore = () => { try { const u = USERS.find(x => x.id === JSON.parse(sessionStorage.getItem('ew_user'))?.id && x.active !== false); return u ? publicUser(u) : null; } catch { return null; } };
@@ -556,7 +539,7 @@ function loginView() {
         <div class="feat">${ic('grid', 22)}<b>진열도 재고</b><span>칼럼별 품절·유통기한</span></div>
         <div class="feat">${ic('route', 22)}<b>현장 작업</b><span>보충·세척·장애 처리 기록</span></div>
       </div>
-      <footer>© EasternWells · 웹관제 v0.1 프로토타입 · 화면의 데이터는 예시입니다</footer>
+      <footer>© EasternWells · 웹관제 v0.1 프로토타입 · 매출은 PVMS 실데이터, 장비 상태·재고는 예시입니다</footer>
     </section>
     <section class="panel"><form id="loginForm" autocomplete="on">
       <img src="assets/img/logo-blue.png" alt="" style="height:22px;width:auto;justify-self:start">
@@ -579,7 +562,6 @@ const ADMIN_NAV = [
 
 const kpi = (icon, color, title, value, unit, delta, vals, sc) => `<section class="card kpi"><div class="t"><span class="tile-ic ${color}">${ic(icon, 18)}</span>${title}${spark(vals, sc)}</div>
   <div class="v num">${value}<small>${unit}</small></div><div class="d">${delta}</div></section>`;
-const deltaChip = (a, b, invert = false) => { if (!b) return '<span class="muted">전일 비교 없음</span>'; const p = Math.round(((a - b) / b) * 1000) / 10, up = p >= 0; return `<span class="delta ${up !== invert ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(p)}%</span> 전일 대비`; };
 
 const mcard = m => `<button class="mcard ${m.status}" data-open="${m.id}">${thumb(m)}<div><div class="nm"><b>${m.id}</b>${pill(m.status)}</div><div class="muted" style="margin-top:3px">${esc(site(m).name)}</div></div>
   <div class="meta">${isG(m) ? `<span>최저 ${esc(low(m).name)}</span>${meter(low(m).pct)}` : `<span>${outs(m).length ? `품절 ${outs(m).length}칸 · ` : ''}부족 ${needs(m).length - outs(m).length}칸</span>${meter(fill(m))}`}<span>오늘 매출</span><b class="num">${won(m.sales)}</b></div></button>`;
@@ -587,18 +569,19 @@ const mcard = m => `<button class="mcard ${m.status}" data-open="${m.id}">${thum
 const evRow = a => `<div class="ev ${a.ack ? 'ack' : ''}"><span class="dot ${a.lv}">${ic(a.icon, 18)}</span><div><b>${esc(a.title)} <span style="font-weight:500;color:var(--ink-3)">· <a href="#" data-open="${a.id}">${a.id}</a></span></b><span>${esc(a.msg)} · ${esc(site(M(a.id)).name)} · ${a.t}</span></div>
   ${a.ack ? '<span class="muted">확인됨</span>' : `<button class="btn sm" data-ack="${ALARMS.indexOf(a)}">확인</button>`}</div>`;
 
-// 매출 기간: 오늘은 시간대별, 그 외는 일별
+// 매출 기간: 오늘은 지점·장비별, 그 외는 일별 (PVMS 데이터 범위 안)
 function salesPeriod(ms) {
-  const t0 = new Date(isoDay(new Date()));
-  if (ui.period === '오늘') {
-    const series = SALES7.map(s => ({ ...s, values: HOURS.map((_, h) => sum(ms.filter(m => isG(m) === (s.name === 'GAGGIA')), m => m.hourly[h] * PRICE[m.model])) })).filter(s => s.values.some(Boolean));
-    return { days: 1, label: `오늘 ${t0.getMonth() + 1}/${t0.getDate()}`, labels: HOURS.map(h => `${h}시`), series };
+  if (ui.period === '오늘') {   // 오늘은 지점별(한 지점이면 장비별 상위 12대)
+    const one = new Set(ms.map(m => site(m).branch)).size === 1;
+    const groups = one ? [...ms].sort((x, y) => y.sales - x.sales).slice(0, 12).map(m => [m.id, [m]]) : BRANCHES.map(([br]) => [br.replace('지점', ''), ms.filter(m => site(m).branch === br)]).filter(x => x[1].length);
+    return { a: LAST, b: LAST, days: 1, today: true, title: one ? '장비별 오늘 매출' : '지점별 오늘 매출', label: `오늘 ${dayLabel(SD[LAST])} · ${SNAP_HM}까지`, labels: groups.map(x => x[0]),
+      series: SERIES.map(s => ({ ...s, values: groups.map(([, l]) => sum(l.filter(m => isG(m) === s.g), m => m.sales)) })).filter(s => s.values.some(Boolean)) };
   }
-  let from, to = t0;
-  if (ui.period === '기간 지정') { to = new Date(Math.min(new Date(ui.to), t0)); from = new Date(Math.min(new Date(ui.from), to)); if ((to - from) / 864e5 > 91) from = new Date(to - 91 * 864e5); }
-  else from = new Date(t0 - ((ui.period === '30일' ? 30 : 7) - 1) * 864e5);
-  const h = history(ms, from, to), days = h.labels.length;
-  return { ...h, days, label: ui.period === '기간 지정' ? `${h.labels[0]} ~ ${h.labels.at(-1)} · ${days}일` : `최근 ${days}일` };
+  let a = Math.max(0, LAST - (ui.period === '30일' ? 30 : 7) + 1), b = LAST;
+  if (ui.period === '기간 지정') { a = dayIdx(ui.from); b = dayIdx(ui.to); if (a > b) [a, b] = [b, a]; }
+  const labels = SD.slice(a, b + 1).map(dayLabel), days = b - a + 1;
+  return { a, b, days, title: '일별 매출', labels, series: series(ms, a, b),
+    label: `${ui.period === '기간 지정' ? '' : `최근 ${days}일 · `}${labels[0]}~${labels.at(-1)}${b === LAST ? ` (오늘은 ${SNAP_HM}까지)` : ''}` };
 }
 
 const ADMIN = {
@@ -612,7 +595,7 @@ const ADMIN = {
       <div>${cls === 'gaggia' ? '<span class="pill plain brand">GAGGIA</span>' : '<span class="pill plain orange">스마트멀티</span>'}</div>
       <h3 style="margin-top:8px">${title.name}</h3><span class="muted">${title.kind}</span>
       <div class="stats"><div><b class="num">${list.filter(m => m.status === 'ok' || m.status === 'warn').length}<small style="font-size:13px;color:var(--ink-3)"> / ${list.length}</small></b><span>가동 장비</span></div>
-        <div><b class="num">${Math.round(sum(list, m => m.sales) / 10000)}만</b><span>오늘 매출</span></div><div><b class="num">${sum(list, m => m.sold)}</b><span>오늘 판매</span></div>
+        <div><b class="num">${man(sum(list, m => m.sales))}</b><span>오늘 매출</span></div><div><b class="num">${sum(list, m => m.sold)}</b><span>오늘 판매</span></div>
         ${cls === 'gaggia'
           ? `<div><b class="num">${list.filter(m => needs(m).length).length}</b><span>보충 필요</span></div><div><b class="num">${list.filter(m => m.cleaned?.startsWith('오늘')).length}/${list.length}</b><span>오늘 세척</span></div>`
           : `<div><b class="num">${sum(list, m => outs(m).length)}</b><span>품절 칼럼</span></div><div><b class="num">${sum(list, m => exps(m).length)}</b><span>유통기한 임박</span></div>`}
@@ -620,13 +603,13 @@ const ADMIN = {
       <div class="pic">${cls === 'multi' ? '<img src="assets/img/multi-machine.webp" alt="">' : ''}</div></section>`;
     return `${head}
     <div class="row c-4">
-      ${kpi('won', 'blue', '오늘 매출', num(sum(ms, m => m.sales)), '원', deltaChip(tot[6], tot[5]), tot, '#257de0')}
-      ${kpi('cup', 'green', '오늘 판매', num(sum(ms, m => m.sold)), '건', deltaChip(tot[6], tot[5] * 1.02), tot.map(v => v / 1700), '#0aac23')}
+      ${kpi('won', 'blue', '오늘 매출', num(sum(ms, m => m.sales)), '원', `${SNAP_HM}까지 · 어제 마감 ${won(sum(ms, m => m.daily[LAST - 1][1]))}`, tot, '#257de0')}
+      ${kpi('cup', 'green', '오늘 판매', num(sum(ms, m => m.sold)), '건', `${SNAP_HM}까지 · 어제 마감 ${num(sum(ms, m => m.daily[LAST - 1][0]))}건`, SD.slice(-7).map((_, k) => sum(ms, m => m.daily[LAST - 6 + k][0])), '#0aac23')}
       ${kpi('power', 'amber', '가동률', Math.round((live.length / (ms.length || 1)) * 100), '%', `${live.length}/${ms.length}대 가동 · 장애 ${ms.filter(m => m.status === 'err').length}대`, [92, 100, 92, 92, 100, 92, 92], '#d28e05')}
       ${kpi('bell', 'red', '미처리 알람', open.length, '건', `긴급 ${open.filter(a => a.lv === 'critical').length} · 주의 ${open.filter(a => a.lv === 'serious').length} · 경고 ${open.filter(a => a.lv === 'warning').length}`, [3, 1, 4, 2, 2, 5, open.length], '#dc3c3d')}
     </div>
     <div class="row c-2-1">
-      ${card('매출 추이', stackChart(DAYS, s7), `<span class="muted">최근 7일 · 모델별</span>`)}
+      ${card('매출 추이', stackChart(DAYS, s7), `<span class="muted">최근 7일 · PVMS 실매출 · 오늘은 ${SNAP_HM}까지</span>`)}
       ${flush('실시간 알람', `<div class="feed">${open.length ? open.map(evRow).join('') : '<p class="muted" style="padding:20px">미처리 알람이 없습니다</p>'}</div>`, `<a href="#/admin/alarms" class="btn sm ghost">전체 ${ic('chev', 14)}</a>`)}
     </div>
     <div class="row c-1-1">${g.length ? modelCard('gaggia', g, MODEL.GAGGIA) : ''}${mm.length ? modelCard('multi', mm, MODEL.멀티) : ''}</div>
@@ -735,28 +718,30 @@ const ADMIN = {
   },
 
   sales() {
-    const ms = scope(), t0 = new Date(isoDay(new Date()));
-    const head = `<div class="head"><div><h1>매출 분석</h1><p>${esc(scopeName())} · PVMS 기간별 판매현황 기준 (연동 전 DEMO)</p></div><div class="tools">${seg('period', ['오늘', '7일', '30일', '기간 지정'])}
-      ${ui.period === '기간 지정' ? `<span class="field range">${ic('clock', 15)}<input type="date" data-pick="from" value="${ui.from}" max="${ui.to}" aria-label="시작일"><span>~</span><input type="date" data-pick="to" value="${ui.to}" min="${ui.from}" max="${isoDay(t0)}" aria-label="종료일"></span>` : ''}
+    const ms = scope();
+    const head = `<div class="head"><div><h1>매출 분석</h1><p>${esc(scopeName())} · PVMS 기간별판매현황 실데이터 · ${dayLabel(SD[0])}~${dayLabel(SD[LAST])} (조회 ${dayLabel(SD[LAST])} ${SNAP_HM})</p></div><div class="tools">${seg('period', ['오늘', '7일', '30일', '기간 지정'])}
+      ${ui.period === '기간 지정' ? `<span class="field range">${ic('clock', 15)}<input type="date" data-pick="from" value="${ui.from}" min="${isoDay(SD[0])}" max="${ui.to}" aria-label="시작일"><span>~</span><input type="date" data-pick="to" value="${ui.to}" min="${ui.from}" max="${isoDay(SD[LAST])}" aria-label="종료일"></span>` : ''}
       ${filters()}<button class="btn" data-export="sales" ${ms.length ? '' : 'disabled'}>${ic('down', 16)} 엑셀</button></div></div>`;
     if (!ms.length) return head + emptyScope();
-    const p = salesPeriod(ms), totK = p.series.map(s => sum(s.values, v => v)), tot = sum(totK, v => v);
-    const sold = Math.round(sum(p.series.map((s, k) => totK[k] / (s.name === 'GAGGIA' ? PRICE.GAGGIA : PRICE.멀티)), v => v));
-    const scaleOf = m => { const k = p.series.findIndex(s => (s.name === 'GAGGIA') === isG(m)), today = sum(ms.filter(x => isG(x) === isG(m)), x => x.sales); return k < 0 || !today ? 0 : totK[k] / today; };
-    const daily = p.labels.map((_, i) => sum(p.series, s => s.values[i])), sp = daily.length > 1 ? daily.slice(-7) : [0, daily[0]];
+    const p = salesPeriod(ms), by = g => ms.filter(m => isG(m) === g);
+    const tot = sum(ms, m => periodSum(m, p.a, p.b)), sold = sum(ms, m => periodSum(m, p.a, p.b, 0));
+    const per = g => { const l = by(g), t = sum(l, m => periodSum(m, p.a, p.b)), q = sum(l, m => periodSum(m, p.a, p.b, 0)); return { t, q, avg: q ? t / q : 0 }; }, G = per(true), MM = per(false);
+    const spA = p.today ? LAST - 6 : Math.max(p.a, p.b - 13), sp = SD.slice(spA, p.b + 1).map((_, k) => sum(ms, m => m.daily[spA + k][1]));
     return `${head}
     <div class="row c-4">
       ${kpi('won', 'blue', '매출', num(tot), '원', p.label, sp, '#257de0')}
-      ${kpi('cup', 'green', '판매', num(sold), '건', `GAGGIA ${num(totK[p.series.findIndex(s => s.name === 'GAGGIA')] / PRICE.GAGGIA || 0)} · 멀티 ${num(totK[p.series.findIndex(s => s.name !== 'GAGGIA')] / PRICE.멀티 || 0)}`, sp, '#0aac23')}
-      ${kpi('chart', 'amber', '객단가', num(tot / (sold || 1)), '원', 'GAGGIA 1,900 · 멀티 1,550 평균', [1700, 1720, 1690, 1750, 1740, 1760, tot / (sold || 1)], '#d28e05')}
+      ${kpi('cup', 'green', '판매', num(sold), '건', `GAGGIA ${num(G.q)} · 멀티 ${num(MM.q)}`, sp, '#0aac23')}
+      ${kpi('chart', 'amber', '객단가', num(tot / (sold || 1)), '원', `GAGGIA ${num(G.avg)} · 멀티 ${num(MM.avg)}`, SD.slice(spA, p.b + 1).map((_, k) => { const q = sum(ms, m => m.daily[spA + k][0]); return q ? sum(ms, m => m.daily[spA + k][1]) / q : 0; }), '#d28e05')}
       ${kpi('machine', 'orange', '대당 일평균', num(tot / ms.length / p.days), '원', `${ms.length}대 · ${p.days}일 기준`, sp.map(v => v / ms.length), '#e76624')}
     </div>
-    <div class="row c-1-1">${card(p.days === 1 ? '시간대별 매출' : '일별 매출', stackChart(p.labels, p.series), `<span class="muted">${p.label}</span>`)}${card('시간대별 판매', heatmap(ms), '<span class="muted">최근 7일</span>')}</div>
+    ${card(p.title, stackChart(p.labels, p.series, 220, !p.today), `<span class="muted">${p.label}</span>`)}
     <div class="row c-1-1">
-      ${card('인기 메뉴·상품 TOP 8', legend([{ name: 'GAGGIA', color: 'var(--series-1)' }, { name: '스마트멀티', color: 'var(--series-2)' }]) + `<div style="margin-top:8px">${rank(menuTop(ms, p.days).slice(0, 8))}</div>`, `<span class="muted">${p.label}</span>`)}
-      ${flush('장비별 매출', `<div class="tbl-wrap"><table><tr><th>장비</th><th class="r">판매</th><th class="r">매출</th><th class="r">객단가</th></tr>
-        ${[...ms].sort((a, b) => b.sales - a.sales).map(m => { const f = scaleOf(m); return `<tr class="click" data-open="${m.id}"><td><div class="idcell">${thumb(m)}<div><b>${m.id}</b><span>${esc(site(m).name)}</span></div></div></td><td class="r">${num(m.sold * f)}</td><td class="r"><b>${won(m.sales * f)}</b></td><td class="r">${m.sold ? won(m.sales / m.sold) : '-'}</td></tr>`; }).join('')}</table></div>`, `<span class="muted">${p.label}</span>`)}
+      ${card(new Set(ms.map(m => site(m).branch)).size === 1 ? '장비 × 날짜 매출' : '지점 × 날짜 매출', heatmap(ms, p.today ? Math.max(0, LAST - 13) : Math.max(p.a, p.b - 30), p.b), `<span class="muted">${p.today ? '최근 14일' : p.label}</span>`)}
+      ${card('인기 메뉴·상품 TOP 8', legend([{ name: 'GAGGIA', color: 'var(--series-1)' }, { name: '스마트멀티', color: 'var(--series-2)' }]) + `<div style="margin-top:8px">${rank(menuTop(ms, p.a, p.b).slice(0, 8))}</div>`, `<span class="muted">${p.label}</span>`)}
     </div>
+    ${flush('장비별 매출', `<div class="tbl-wrap"><table><tr><th>장비</th><th>지점</th><th class="r">판매</th><th class="r">매출</th><th class="r">객단가</th><th>매출 비중</th></tr>
+      ${ms.map(m => [m, periodSum(m, p.a, p.b, 0), periodSum(m, p.a, p.b)]).sort((x, y) => y[2] - x[2]).map(([m, q, t]) => `<tr class="click" data-open="${m.id}"><td><div class="idcell">${thumb(m)}<div><b>${m.id}</b><span>${esc(site(m).name)}</span></div></div></td><td>${site(m).branch}</td><td class="r">${num(q)}</td><td class="r"><b>${won(t)}</b></td><td class="r">${q ? won(t / q) : '-'}</td>
+        <td><span class="meter"><span class="bar"><i style="width:${t > 0 && tot > 0 ? Math.max(3, Math.min(100, (t / tot) * 100 * 6)) : 0}%;background:var(--series-${isG(m) ? 1 : 2})"></i></span><b class="num" style="font-size:12px">${tot > 0 ? ((Math.max(t, 0) / tot) * 100).toFixed(1) : '0.0'}%</b></span></td></tr>`).join('')}</table></div>`, `<span class="muted">${p.label} · 매출 큰 순</span>`)}
     ${card('결제·정산', `<div class="summary"><div><b>62%</b><span>카드</span></div><div><b>27%</b><span>간편결제</span></div><div><b>8%</b><span>현금</span></div><div><b>3%</b><span>사원증</span></div></div><p class="note">${ic('clock', 14)} 결제수단 비율은 예시입니다. 일·월 정산 대사표와 현금 회수 기록이 들어갈 자리입니다.</p>`)}`;
   },
 
@@ -827,10 +812,11 @@ function drawer() {
   return `<div class="scrim" data-close></div><aside class="drawer ${isG(m) ? '' : 'wide'}">
     <div class="dh">${thumb(m)}<div><h2>${m.id} ${pill(m.status)}</h2><div class="muted" style="margin-top:4px;font-size:13px">${isG(m) ? 'GAGGIA GS MasterBrew W100' : '스마트멀티 VendinGO-10C'} · ${esc(site(m).name)} · ${site(m).branch} · PVMS 「${esc(m.pvmsName)}」 ${m.pvms}</div></div><button class="iconbtn" data-close>${ic('x', 18)}</button></div>
     <div class="dbody">
-      <div class="facts"><div><span>${ic('won', 13)}오늘 매출</span><b class="num">${won(m.sales)}</b></div><div><span>${ic('cup', 13)}오늘 판매</span><b class="num">${m.sold}건</b></div>
+      <div class="facts"><div><span>${ic('won', 13)}오늘 매출 · ${SNAP_HM}까지</span><b class="num">${won(m.sales)}</b></div><div><span>${ic('cup', 13)}오늘 판매</span><b class="num">${m.sold}건</b></div>
         ${isG(m) ? `<div><span>${ic('refill', 13)}마지막 세척</span><b>${m.cleaned}</b></div>` : `<div><span>${ic('grid', 13)}판매 가능</span><b class="num">${m.stock.length - outs(m).length}/${m.stock.length}칸</b></div>`}
         <div><span>${ic(m.status === 'off' ? 'wifi' : 'clock', 13)}마지막 통신</span><b>${m.seen}</b></div></div>
-      ${card('오늘 시간대별 판매', hourBars(m), m.sold ? `<span class="muted">최다 ${HOURS[m.hourly.indexOf(Math.max(...m.hourly))]}시</span>` : '')}
+      ${card('최근 14일 매출', stackChart(SD.slice(-14).map(dayLabel), [{ name: isG(m) ? 'GAGGIA' : '스마트멀티', color: `var(--series-${isG(m) ? 1 : 2})`, values: m.daily.slice(-14).map(d => d[1]) }], 200), `<span class="muted">${SD.length}일 합계 ${won(periodSum(m, 0, LAST))} · ${num(periodSum(m, 0, LAST, 0))}건</span>`)}
+      ${card(isG(m) ? '많이 팔린 메뉴' : '많이 팔린 상품', rank(menuTop([m], 0, LAST).slice(0, 5)), `<span class="muted">최근 ${SD.length}일 · PVMS</span>`)}
       ${card(isG(m) ? '재료 잔량' : '진열·재고', isG(m) ? cans(m, !admin) : syncBar(m, admin) + planogram(m, { canFill: !admin }), admin ? '' : `<span class="muted">${isG(m) ? '용기별' : '칸을 눌러'} 가득 채움 기록</span>`)}
       ${flush('최근 알람', `<div class="feed">${ms.map(evRow).join('') || '<p class="muted" style="padding:4px 20px 16px">최근 알람이 없습니다</p>'}</div>`)}
       ${card(admin ? '원격 명령' : '현장 처리', `<div class="actions">${admin
@@ -861,8 +847,8 @@ const EXPORTS = {
   machines: () => csv('장비현황', [['장비', '모델', '지점', '거래처', '설치장소', 'PVMS 코드', 'PVMS 등록명', '상태', '담당', '오늘 판매', '오늘 매출', '마지막 통신'],
     ...machineList().map(m => [m.id, MODEL[m.model].label, site(m).branch, site(m).client, site(m).name, m.pvms, m.pvmsName, STATUS[m.status], managerOf(m.site)?.name ?? '', m.sold, m.sales, m.seen])]),
   sales: () => { const ms = scope(), p = salesPeriod(ms);
-    csv(`매출_${p.label}`, [[p.days === 1 ? '시간' : '날짜', ...p.series.map(s => s.name), '합계'], ...p.labels.map((l, i) => [l, ...p.series.map(s => s.values[i]), sum(p.series, s => s.values[i])]),
-      [], ['장비', '지점', '설치장소', '오늘 판매', '오늘 매출'], ...ms.map(m => [m.id, site(m).branch, site(m).name, m.sold, m.sales])]); },
+    csv(`매출_${p.today ? '오늘' : p.labels[0] + '-' + p.labels.at(-1)}`, [[p.today ? '구분' : '날짜', ...p.series.map(s => s.name), '합계'], ...p.labels.map((l, i) => [l, ...p.series.map(s => s.values[i]), sum(p.series, s => s.values[i])]),
+      [], ['장비', '지점', '설치장소', 'PVMS 코드', '판매', '매출'], ...ms.map(m => [m.id, site(m).branch, site(m).name, m.pvms, periodSum(m, p.a, p.b, 0), periodSum(m, p.a, p.b)])]); },
   report: () => { const ms = scope();
     csv(`운영리포트_${scopeName()}`, [['지점', '장비', '모델', '설치장소', '상태', '미처리 알람', '보충 필요', '품절 칼럼', '유통기한 D-3', '오늘 판매', '오늘 매출'],
       ...ms.map(m => [site(m).branch, m.id, MODEL[m.model].label, site(m).name, STATUS[m.status], openIn([m]).length, needs(m).length, outs(m).length, exps(m).length, m.sold, m.sales]),
@@ -991,7 +977,8 @@ const SAVE = {
     if (key === 'new') { let n = Object.keys(SITES).length + 1; while (SITES['S' + n]) n++; key = 'S' + n; SITES[key] = { client: f.client.trim(), name: f.siteName.trim(), branch: br[0] }; }
     const pre = f.model === 'GAGGIA' ? 'W100-' : 'SM-', no = Math.max(0, ...MACHINES.filter(m => m.id.startsWith(pre)).map(m => +m.id.slice(pre.length))) + 1, id = pre + String(no).padStart(3, '0');
     const m = mkMachine([id, f.model, key, 'new', f.pvms, f.pvmsName.trim()], MACHINES.length);
-    Object.assign(m, { sold: 0, sales: 0, hourly: m.hourly.map(() => 0), seen: '연결 전', cleaned: isG(m) ? '기록 없음' : null, synced: isG(m) ? null : '등록 대기' });
+    attachSales(m);
+    Object.assign(m, { seen: '연결 전', cleaned: isG(m) ? '기록 없음' : null, synced: isG(m) ? null : '등록 대기' });
     m.stock.forEach(s => { s.pct = 100; if ('qty' in s) s.qty = s.cap; });
     MACHINES.push(m); log(ui.user.id, id, `장비 등록: PVMS ${f.pvms} · ${SITES[key].name}`, 'plus'); toast(`${id}를 ${br[0]}에 등록했습니다 · 연결 대기${managerOf(key) ? '' : ' · 담당은 계정·권한에서 배정하세요'}`);
   },
@@ -1052,7 +1039,7 @@ function adminView(page) {
   </nav><div class="main"><header class="top"><div class="crumb">${ic(cur[2], 16)} 관제 <span>/</span> <b>${cur[1]}</b></div>
     ${ui.branch !== '전체' ? `<span class="scopechip">${ic('pin', 14)}<b>${esc(ui.branch)}</b> 기준으로 보는 중<button data-set="branch" data-v="전체" title="전국 보기">${ic('x', 13)}</button></span>` : ''}
     <label class="field search">${ic('search', 16)}<input data-gq placeholder="장비 · 장소 · 지점 · 담당자"><span class="kbd">Enter</span></label>
-    <span class="demo-tag">DEMO 데이터</span><span class="live"><i></i>실시간 · ${now()}</span>
+    <span class="demo-tag" title="매출은 PVMS 실데이터, 장비 상태·재고·알람은 예시">상태·재고 DEMO</span><span class="live"><i></i>PVMS ${dayLabel(SD[LAST])} ${SNAP_HM} 기준</span>
     <a class="iconbtn" href="#/admin/alarms" title="알람">${ic('bell', 18)}${nOpen ? '<span class="dot"></span>' : ''}</a></header>
   <main class="page">${(ADMIN[cur[0]] || ADMIN.dash)()}</main></div></div>${drawer()}${modal()}`;
 }
@@ -1082,7 +1069,7 @@ const MGR = {
   sales(ms) {
     return `<div class="msum" style="grid-template-columns:1fr 1fr"><div><b class="num">${won(sum(ms, m => m.sales))}</b><span>오늘 매출</span></div><div><b class="num">${sum(ms, m => m.sold)}건</b><span>오늘 판매</span></div></div>
     ${flush('장비별 오늘 매출', `<table>${ms.map(m => `<tr><td><div class="idcell">${thumb(m)}<div><b>${m.id}</b><span>${esc(site(m).name)}</span></div></div></td><td class="r">${m.sold}건<div class="muted">${won(m.sales)}</div></td></tr>`).join('')}</table>`)}
-    <p class="muted" style="text-align:center">담당 장비의 당일 매출만 표시됩니다</p>`;
+    <p class="muted" style="text-align:center">담당 장비의 당일 매출만 표시됩니다 · PVMS ${SNAP_HM} 기준</p>`;
   },
 };
 
